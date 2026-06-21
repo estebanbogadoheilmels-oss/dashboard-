@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Jaumina Films · Dashboard</title>
+<link rel="icon" href="data:,">
+
+<!-- PWA: instalable como app -->
+<meta name="theme-color" content="#000000" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<meta name="apple-mobile-web-app-title" content="Jaumina" />
+<link rel="manifest" href="data:application/manifest+json,{
+  &quot;name&quot;: &quot;Jaumina Films Dashboard&quot;,
+  &quot;short_name&quot;: &quot;Jaumina&quot;,
+  &quot;start_url&quot;: &quot;.&quot;,
+  &quot;display&quot;: &quot;standalone&quot;,
+  &quot;background_color&quot;: &quot;%23000000&quot;,
+  &quot;theme_color&quot;: &quot;%23000000&quot;,
+  &quot;icons&quot;: []
+}" />
+
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  html, body { background:#000; margin:0; padding:0; }
+  .font-display { font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.02em; }
+  .font-body { font-family: 'Inter', sans-serif; }
+  .grain { background-image: radial-gradient(circle, rgba(255,255,255,0.025) 1px, transparent 1px); background-size: 3px 3px; }
+  @keyframes pulse-gold { 0%, 100% { box-shadow: 0 0 0 0 rgba(217,160,79,0.4);} 50% { box-shadow: 0 0 0 8px rgba(217,160,79,0);} }
+  .pulse-btn:active { transform: scale(0.97); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useCallback } = React;
+
+// ---- Iconos simples en SVG (sin dependencias externas) ----
+const IconFilm = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5"/></svg>;
+const IconFlame = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 23c4 0 7-2.5 7-7 0-3-1.5-4.5-2.5-6.5C15.5 7 15 5 15 3c-3 1-5 4-5 7 0-1.5-.5-3-2-4.5C7 7.5 6 10 6 13c0 5 3 10 6 10z"/></svg>;
+const IconPlus = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 5v14M5 12h14"/></svg>;
+const IconX = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12"/></svg>;
+const IconCheck = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M20 6L9 17l-5-5"/></svg>;
+const IconChevronRight = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6"/></svg>;
+const IconCoffee = (p) => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M17 8h1a4 4 0 010 8h-1M3 8h14v9a4 4 0 01-4 4H7a4 4 0 01-4-4V8z"/><path d="M6 1v3M10 1v3M14 1v3"/></svg>;
+
+// ---- Config ----
+const PRECIO_PAQUETE = 500000;
+const META_GS = 2680000;
+const META_CLIENTES = Math.ceil(META_GS / PRECIO_PAQUETE);
+const ETAPAS = ['prospecto', 'contactado', 'propuesta', 'cerrado'];
+const ETAPA_LABEL = { prospecto: 'Prospecto', contactado: 'Contactado', propuesta: 'Propuesta enviada', cerrado: 'Cerrado' };
+
+function gs(n) { return n.toLocaleString('es-PY') + ' Gs'; }
+function todayKey() { return new Date().toISOString().slice(0, 10); }
+
+const STORAGE_KEY = 'jaumina-dashboard-state-v1';
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function saveState(state) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { console.error(e); }
+}
+
+const DEFAULT_STATE = {
+  leads: [{ id: 1, nombre: 'Mar Platense', etapa: 'cerrado' }],
+  contactosPorDia: {},
+};
+
+function JauminaDashboard() {
+  const [state, setState] = useState(null);
+  const [nuevoNombre, setNuevoNombre] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
+
+  useEffect(() => {
+    const loaded = loadState();
+    setState(loaded || DEFAULT_STATE);
+  }, []);
+
+  const persist = useCallback((next) => {
+    setState(next);
+    saveState(next);
+  }, []);
+
+  if (!state) {
+    return <div className="min-h-screen bg-black flex items-center justify-center">
+      <div className="text-zinc-600 text-sm tracking-widest uppercase animate-pulse">cargando...</div>
+    </div>;
+  }
+
+  const cerrados = state.leads.filter((l) => l.etapa === 'cerrado');
+  const faltan = Math.max(0, META_CLIENTES - cerrados.length);
+  const ingresoActual = cerrados.length * PRECIO_PAQUETE;
+  const progresoPct = Math.min(100, (ingresoActual / META_GS) * 100);
+  const today = todayKey();
+  const contactosHoy = state.contactosPorDia[today] || 0;
+
+  const addLead = () => {
+    if (!nuevoNombre.trim()) return;
+    persist({ ...state, leads: [...state.leads, { id: Date.now(), nombre: nuevoNombre.trim(), etapa: 'prospecto' }] });
+    setNuevoNombre('');
+    setShowAdd(false);
+  };
+
+  const advanceLead = (id) => {
+    persist({
+      ...state,
+      leads: state.leads.map((l) => {
+        if (l.id !== id) return l;
+        const idx = ETAPAS.indexOf(l.etapa);
+        return { ...l, etapa: ETAPAS[Math.min(idx + 1, ETAPAS.length - 1)] };
+      }),
+    });
+  };
+
+  const removeLead = (id) => persist({ ...state, leads: state.leads.filter((l) => l.id !== id) });
+
+  const logContacto = () => {
+    persist({ ...state, contactosPorDia: { ...state.contactosPorDia, [today]: (state.contactosPorDia[today] || 0) + 1 } });
+    setJustAdded(true);
+    setTimeout(() => setJustAdded(false), 600);
+  };
+
+  const last7 = Array.from({ length: 7 }).map((_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const key = d.toISOString().slice(0, 10);
+    return { key, count: state.contactosPorDia[key] || 0, label: d.toLocaleDateString('es-PY', { weekday: 'short' }).slice(0, 1).toUpperCase() };
+  });
+  const maxDia = Math.max(1, ...last7.map((d) => d.count));
+
+  return (
+    <div className="min-h-screen bg-black text-zinc-200 font-sans">
+      <div className="grain absolute inset-0 pointer-events-none" />
+      <div className="max-w-md mx-auto px-5 pt-8 pb-16 relative">
+        <div className="flex items-center gap-2 mb-1">
+          <IconFilm className="w-[18px] h-[18px] text-amber-500" />
+          <span className="font-body text-xs uppercase tracking-[0.2em] text-zinc-500">Jaumina Films</span>
+        </div>
+        <h1 className="font-display text-5xl text-white leading-none mb-8">CAMINO A LIBERTAD</h1>
+
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 mb-5">
+          <div className="flex items-baseline justify-between mb-1">
+            <span className="font-body text-xs uppercase tracking-wider text-zinc-500">Meta mensual</span>
+            <span className="font-body text-xs text-zinc-600">{gs(META_GS)}</span>
+          </div>
+          <div className="font-display text-4xl text-amber-400 mb-3">{gs(ingresoActual)}</div>
+          <div className="h-2.5 rounded-full bg-zinc-900 overflow-hidden mb-3">
+            <div className="h-full rounded-full bg-gradient-to-r from-amber-700 via-amber-500 to-amber-300 transition-all duration-700 ease-out" style={{ width: `${progresoPct}%` }} />
+          </div>
+          <div className="flex items-center justify-between font-body text-sm">
+            <span className="text-zinc-400"><span className="text-white font-semibold">{cerrados.length}</span> / {META_CLIENTES} clientes</span>
+            {faltan === 0
+              ? <span className="text-amber-400 font-semibold flex items-center gap-1"><IconCheck className="w-[14px] h-[14px]" /> Meta alcanzada</span>
+              : <span className="text-zinc-500">faltan {faltan}</span>}
+          </div>
+        </div>
+
+        <button onClick={logContacto} className={`pulse-btn w-full rounded-2xl border border-amber-900/50 bg-gradient-to-b from-zinc-900 to-black p-5 mb-5 flex items-center justify-between transition-all hover:border-amber-700/60 ${justAdded ? 'border-amber-400' : ''}`} style={justAdded ? { animation: 'pulse-gold 0.6s ease-out' } : {}}>
+          <div className="text-left">
+            <div className="font-body text-xs uppercase tracking-wider text-zinc-500 mb-1">Hoy</div>
+            <div className="font-display text-3xl text-white">{contactosHoy} <span className="text-base font-body text-zinc-500 normal-case tracking-normal">contacto{contactosHoy === 1 ? '' : 's'}</span></div>
+          </div>
+          <div className="w-12 h-12 rounded-full bg-amber-500 flex items-center justify-center text-black">
+            <IconPlus className="w-[22px] h-[22px]" />
+          </div>
+        </button>
+
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 mb-5">
+          <div className="flex items-center gap-1.5 mb-4">
+            <IconFlame className="w-[13px] h-[13px] text-amber-500" />
+            <span className="font-body text-xs uppercase tracking-wider text-zinc-500">Últimos 7 días</span>
+          </div>
+          <div className="flex items-end justify-between gap-2 h-20">
+            {last7.map((d) => (
+              <div key={d.key} className="flex-1 flex flex-col items-center gap-2">
+                <div className="w-full flex-1 flex items-end">
+                  <div className={`w-full rounded-t-md transition-all ${d.key === today ? 'bg-amber-400' : 'bg-zinc-700'}`} style={{ height: `${Math.max(6, (d.count / maxDia) * 100)}%` }} />
+                </div>
+                <span className="font-body text-[10px] text-zinc-600">{d.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-1.5">
+              <IconCoffee className="w-[13px] h-[13px] text-amber-500" />
+              <span className="font-body text-xs uppercase tracking-wider text-zinc-500">Pipeline</span>
+            </div>
+            <button onClick={() => setShowAdd((s) => !s)} className="text-amber-500 hover:text-amber-400 transition-colors">
+              <IconPlus className="w-[18px] h-[18px]" />
+            </button>
+          </div>
+
+          {showAdd && (
+            <div className="flex gap-2 mb-4">
+              <input autoFocus value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addLead()} placeholder="Nombre del café / cliente" className="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm font-body text-white placeholder-zinc-600 outline-none focus:border-amber-600" />
+              <button onClick={addLead} className="px-3 rounded-lg bg-amber-500 text-black font-semibold text-sm">Agregar</button>
+            </div>
+          )}
+
+          {state.leads.length === 0
+            ? <p className="font-body text-sm text-zinc-600 text-center py-6">Sin leads todavía. Sumá el primero.</p>
+            : <div className="space-y-2">
+                {state.leads.slice().reverse().map((lead) => (
+                  <div key={lead.id} className="flex items-center justify-between bg-zinc-900/60 rounded-lg px-3 py-2.5 group">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-body text-sm text-white truncate">{lead.nombre}</div>
+                      <div className={`font-body text-[11px] mt-0.5 ${lead.etapa === 'cerrado' ? 'text-amber-400' : 'text-zinc-500'}`}>{ETAPA_LABEL[lead.etapa]}</div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {lead.etapa !== 'cerrado' && (
+                        <button onClick={() => advanceLead(lead.id)} className="p-1.5 rounded-md text-zinc-500 hover:text-amber-400 hover:bg-zinc-800 transition-colors" title="Avanzar etapa">
+                          <IconChevronRight className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button onClick={() => removeLead(lead.id)} className="p-1.5 rounded-md text-zinc-700 hover:text-red-400 hover:bg-zinc-800 transition-colors opacity-100 md:opacity-0 md:group-hover:opacity-100" title="Eliminar">
+                        <IconX className="w-[14px] h-[14px]" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>}
+        </div>
+
+        <p className="font-body text-[11px] text-zinc-700 text-center mt-6">Un contacto por día. Eso es todo lo que tenés que recordar.</p>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<JauminaDashboard />);
+</script>
+</body>
+</html>
